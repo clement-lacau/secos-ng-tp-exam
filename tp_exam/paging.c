@@ -1,0 +1,74 @@
+#include "paging.h"
+#include <cr.h>
+#include <pagemem.h>
+
+/*
+   Tables de pages alignées sur 4 Ko (dans le .bss du noyau).
+   pgd_krn sert juste au démarrage pour activer la pagination,
+   ensuite chaque tâche a le sien (pgd_t1, pgd_t2).
+   */
+#define PT_ALIGN __attribute__((aligned(4096)))
+
+static pde32_t pgd_krn[1024] PT_ALIGN;
+pde32_t pgd_t1[1024] PT_ALIGN;
+pde32_t pgd_t2[1024] PT_ALIGN;
+
+static pte32_t ptb_krn[1024] PT_ALIGN;       /* 0x000000-0x3FFFFF, partagée */
+static pte32_t ptb_t1_code[1024] PT_ALIGN;   /* 0x400000 : code + pile T1   */
+static pte32_t ptb_t1_shared[1024] PT_ALIGN; /* 0x1000000 : page partagée   */
+static pte32_t ptb_t2_code[1024] PT_ALIGN;   /* 0x800000 : code + pile T2   */
+static pte32_t ptb_t2_shared[1024] PT_ALIGN; /* 0x1400000 : page partagée   */
+
+// on mappe 'size' octets : virt -> phys dans la table ptb
+
+static void map_range(pte32_t *ptb, uint32_t virt, uint32_t phys, uint32_t size,
+                      uint32_t attr) {
+  for (uint32_t offset = 0; offset < size; offset += PAGE_SIZE)
+    pg_set_entry(&ptb[pt32_get_idx(virt + offset)], attr,
+                 page_get_nr(phys + offset));
+}
+
+// PGD d'une tâche : noyau (supervisor) + sa zone user + page partagée
+static void build_task_pgd(pde32_t *pgd, pte32_t *ptb_code, pte32_t *ptb_shared,
+                           uint32_t code, uint32_t stack_bot,
+                           uint32_t shared_virt) {
+  memset(pgd, 0, PAGE_SIZE);
+  memset(ptb_code, 0, PAGE_SIZE);
+  memset(ptb_shared, 0, PAGE_SIZE);
+
+  // PDE 0 : noyau, accessible en ring 0 uniquement (pas de PG_USR)
+  pg_set_entry(&pgd[0], PG_KRN | PG_RW, page_get_nr(ptb_krn));
+
+  // code user : lecture seule. Pile user : lecture/écriture.
+  // PDE en RW, donc les PTE font le vrai filtre
+  map_range(ptb_code, code, code, PAGE_SIZE, PG_USR | PG_RO);
+  map_range(ptb_code, stack_bot, stack_bot, PAGE_SIZE, PG_USR | PG_RW);
+  pg_set_entry(&pgd[pd32_get_idx(code)], PG_USR | PG_RW, page_get_nr(ptb_code));
+
+  // page partagee : meme adresse physique, adresse virtuelle propre
+  map_range(ptb_shared, shared_virt, SHARED_PHYS, PAGE_SIZE, PG_USR | PG_RW);
+  pg_set_entry(&pgd[pd32_get_idx(shared_virt)], PG_USR | PG_RW,
+               page_get_nr(ptb_shared));
+}
+
+void init_paging(void) {
+  // PTB noyau : identity mapping de 0x000000 à 0x3FFFFF (supervisor)
+  for (uint32_t i = 0; i < PTE32_PER_PT; i++)
+    pg_set_entry(&ptb_krn[i], PG_KRN | PG_RW, i);
+
+  pg_set_zero(&ptb_krn[0]);
+  pg_set_zero(&ptb_krn[pt32_get_idx((uint32_t)__kstack1_bot__ - PAGE_SIZE)]);
+  pg_set_zero(&ptb_krn[pt32_get_idx((uint32_t)__kstack2_bot__ - PAGE_SIZE)]);
+
+  // PGD temporaire : contenant juste le noyau, le temps d'activer la pagination
+  memset(pgd_krn, 0, PAGE_SIZE);
+  pg_set_entry(&pgd_krn[0], PG_KRN | PG_RW, page_get_nr(ptb_krn));
+
+  build_task_pgd(pgd_t1, ptb_t1_code, ptb_t1_shared, (uint32_t)__user1_start__,
+                 (uint32_t)__user1_stack_bot__, T1_SHARED_VIRT);
+  build_task_pgd(pgd_t2, ptb_t2_code, ptb_t2_shared, (uint32_t)__user2_start__,
+                 (uint32_t)__user2_stack_bot__, T2_SHARED_VIRT);
+
+  set_cr3((uint32_t)pgd_krn);
+  set_cr0(get_cr0() | CR0_PG | CR0_WP);
+}
