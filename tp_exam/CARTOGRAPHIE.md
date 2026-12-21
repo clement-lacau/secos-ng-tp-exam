@@ -3,6 +3,8 @@
 OS multi-tâches préemptif, 2 tâches en ring 3 (`user1`, `user2`), pagination 32 bits (pages de 4 Ko).
 Les adresses sont définies dans `utils/linker.lds` et dans `tp_exam/tp.c` (constantes).
 
+![Schema_carto](./schema_carto.png)
+
 ## 1. Segmentation : modèle plat (flat)
 
 Tous les segments ont une base à 0 et une limite de 4 Go : une adresse logique est donc égale à l'adresse linéaire,
