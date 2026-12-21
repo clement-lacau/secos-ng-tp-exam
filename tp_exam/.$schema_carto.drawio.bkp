@@ -1,6 +1,6 @@
 <mxfile host="Electron">
   <diagram name="Page-1" id="ga_40ZPaX8bIuD43UEDi">
-    <mxGraphModel dx="2049" dy="1249" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+    <mxGraphModel dx="1414" dy="862" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -277,9 +277,6 @@
             <mxRectangle height="23" width="135" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="JAbVevAi4mb3pxgImkwi-146" edge="1" parent="1" source="JAbVevAi4mb3pxgImkwi-85" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.75;exitY=0;exitDx=0;exitDy=0;defaultLabelBackgroundColor=page;labelPadding=0 4;" target="JAbVevAi4mb3pxgImkwi-83">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
         <mxCell id="JAbVevAi4mb3pxgImkwi-85" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;rounded=0;" value="&lt;font style=&quot;font-size: 14px;&quot;&gt;PGD Tâche 1&lt;/font&gt;" vertex="1">
           <mxGeometry height="30" width="110" x="30" y="566" as="geometry" />
         </mxCell>
@@ -502,6 +499,15 @@
             <Array as="points">
               <mxPoint x="470" y="893.5" />
               <mxPoint x="470" y="720" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="JAbVevAi4mb3pxgImkwi-147" edge="1" parent="1" source="JAbVevAi4mb3pxgImkwi-83" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;labelPadding=0 4;" target="JAbVevAi4mb3pxgImkwi-108">
+          <mxGeometry relative="1" x="0.0053" as="geometry">
+            <Array as="points">
+              <mxPoint x="212.5" y="651.5" />
+              <mxPoint x="212.5" y="740" />
+              <mxPoint x="260" y="740" />
             </Array>
           </mxGeometry>
         </mxCell>
