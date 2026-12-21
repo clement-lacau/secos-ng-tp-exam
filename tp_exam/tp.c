@@ -8,7 +8,7 @@
 #include <pic.h>
 
 // ces symboles viennent de utils/linker.lds
-extern char __kstack1_top__[], __kstack2_top__[];
+extern char __kstack1_top__[], __kstack1_bot__[], __kstack2_top__[], __kstack2_bot__[];
 extern char __user1_start__[], __user1_stack_bot__[], __user1_stack_top__[];
 extern char __user2_start__[], __user2_stack_bot__[], __user2_stack_top__[];
 
@@ -27,7 +27,10 @@ typedef struct task {
    uint32_t  kesp;         // ESP noyau sauvegardé pour le changement de contexte
 } task_t;
 
-static task_t tasks[2];
+#define NB_TASKS 2
+static task_t tasks[NB_TASKS];
+static task_t *current;      // tâche en cours d'exécution
+static volatile uint32_t irq0_count = 0;
 
 // Les deux tâches : code dans .user1 / .user2 (linker.lds)
 __attribute__((section(".user1"))) void user1(void)
@@ -57,7 +60,7 @@ __attribute__((section(".user2"))) void user2(void)
 
    while (1) {
       sys_counter((uint32_t *)T2_SHARED_VIRT);
-      for (volatile uint32_t i = 0; i < 5000000; i++);   // (facultatif) ralentit l'affichage
+      for (volatile uint32_t i = 0; i < 50000000; i++);   // (facultatif) ralentit l'affichage
    }
 }
 
@@ -98,15 +101,15 @@ static void build_task_pgd(pde32_t *pgd, pte32_t *ptb_code, pte32_t *ptb_shared,
    // PDE 0 : noyau, accessible en ring 0 uniquement (pas de PG_USR)
    pg_set_entry(&pgd[0], PG_KRN|PG_RW, page_get_nr(ptb_krn));
 
-   // Code user : lecture seule. Pile user : lecture/écriture.
-   map_range(ptb_code, code, code, PAGE_SIZE,           PG_USR|PG_RO);
+   // code user : lecture seule. Pile user : lecture/écriture.
+   // PDE en RW, donc les PTE font le vrai filtre
+   map_range(ptb_code, code, code, PAGE_SIZE, PG_USR|PG_RO);
    map_range(ptb_code, stack_bot, stack_bot, PAGE_SIZE, PG_USR|PG_RW);
    pg_set_entry(&pgd[pd32_get_idx(code)], PG_USR|PG_RW, page_get_nr(ptb_code));
 
-   // Page partagée : même adresse physique, adresse virtuelle propre
+   // page partagee : meme adresse physique, adresse virtuelle propre
    map_range(ptb_shared, shared_virt, SHARED_PHYS, PAGE_SIZE, PG_USR|PG_RW);
-   pg_set_entry(&pgd[pd32_get_idx(shared_virt)], PG_USR|PG_RW,
-                page_get_nr(ptb_shared));
+   pg_set_entry(&pgd[pd32_get_idx(shared_virt)], PG_USR|PG_RW, page_get_nr(ptb_shared));
 }
 
 static void init_tasks(void)
@@ -126,20 +129,22 @@ static void init_paging(void)
    // PTB noyau : identity mapping de 0x000000 à 0x3FFFFF (supervisor)
    for (uint32_t i = 0; i < PTE32_PER_PT; i++)
       pg_set_entry(&ptb_krn[i], PG_KRN|PG_RW, i);
-
+   
+   pg_set_zero(&ptb_krn[0]);
+   pg_set_zero(&ptb_krn[pt32_get_idx((uint32_t)__kstack1_bot__ - PAGE_SIZE)]);
+   pg_set_zero(&ptb_krn[pt32_get_idx((uint32_t)__kstack2_bot__ - PAGE_SIZE)]);
+   
    // PGD temporaire : contenant juste le noyau, le temps d'activer la pagination
    memset(pgd_krn, 0, PAGE_SIZE);
    pg_set_entry(&pgd_krn[0], PG_KRN|PG_RW, page_get_nr(ptb_krn));
 
-   build_task_pgd(pgd_t1, ptb_t1_code, ptb_t1_shared,
-                  (uint32_t)__user1_start__, (uint32_t)__user1_stack_bot__,
-                  T1_SHARED_VIRT);
-   build_task_pgd(pgd_t2, ptb_t2_code, ptb_t2_shared,
-                  (uint32_t)__user2_start__, (uint32_t)__user2_stack_bot__,
-                  T2_SHARED_VIRT);
+   build_task_pgd(pgd_t1, ptb_t1_code, ptb_t1_shared, (uint32_t)__user1_start__,
+                  (uint32_t)__user1_stack_bot__, T1_SHARED_VIRT);
+   build_task_pgd(pgd_t2, ptb_t2_code, ptb_t2_shared, (uint32_t)__user2_start__,
+                  (uint32_t)__user2_stack_bot__, T2_SHARED_VIRT);
 
    set_cr3((uint32_t)pgd_krn);
-   set_cr0(get_cr0() | CR0_PG);
+   set_cr0(get_cr0() | CR0_PG | CR0_WP);
 }
 
 
@@ -152,25 +157,25 @@ static void init_paging(void)
 		4: data r3 (0x23) 
 		5: TSS (0x28)
 */
-#define SEL_KCODE  gdt_krn_seg_sel(1)
-#define SEL_KDATA  gdt_krn_seg_sel(2)
-#define SEL_UCODE  gdt_usr_seg_sel(3)
-#define SEL_UDATA  gdt_usr_seg_sel(4)
-#define SEL_TSS    gdt_krn_seg_sel(5)
+#define SEL_KCODE gdt_krn_seg_sel(1)
+#define SEL_KDATA gdt_krn_seg_sel(2)
+#define SEL_UCODE gdt_usr_seg_sel(3)
+#define SEL_UDATA gdt_usr_seg_sel(4)
+#define SEL_TSS gdt_krn_seg_sel(5)
 
 static tss_t TSS;
 
 static seg_desc_t my_gdt[6] __attribute__((aligned(8))) = {
    { .p = 0 },
-   { .limit_1 = 0xFFFF, .limit_2 = 0xF, .type = SEG_DESC_CODE_XR,
-     .s = 1, .dpl = SEG_SEL_KRN, .p = 1, .d = 1, .g = 1 },
+   { .limit_1 = 0xFFFF, .limit_2 = 0xF, .type = SEG_DESC_CODE_XR, 
+     .s = 1, .dpl = SEG_SEL_KRN, .p = 1, .d = 1, .g = 1 },           // code r0
    { .limit_1 = 0xFFFF, .limit_2 = 0xF, .type = SEG_DESC_DATA_RW,
-     .s = 1, .dpl = SEG_SEL_KRN, .p = 1, .d = 1, .g = 1 },
+     .s = 1, .dpl = SEG_SEL_KRN, .p = 1, .d = 1, .g = 1 },           // data r0
    { .limit_1 = 0xFFFF, .limit_2 = 0xF, .type = SEG_DESC_CODE_XR,
-     .s = 1, .dpl = SEG_SEL_USR, .p = 1, .d = 1, .g = 1 },
+     .s = 1, .dpl = SEG_SEL_USR, .p = 1, .d = 1, .g = 1 },           // code r3
    { .limit_1 = 0xFFFF, .limit_2 = 0xF, .type = SEG_DESC_DATA_RW,
-     .s = 1, .dpl = SEG_SEL_USR, .p = 1, .d = 1, .g = 1 },
-   { .p = 0 }   /* TSS : remplie par init_gdt_tss() */
+     .s = 1, .dpl = SEG_SEL_USR, .p = 1, .d = 1, .g = 1 },           // data r3
+   { .p = 0 }                                                        // TSS, remplie par init_gdt_tss()
 };
 
 static void init_gdt_tss(void)
@@ -179,6 +184,7 @@ static void init_gdt_tss(void)
 
    TSS.s0.ss  = SEL_KDATA;
    TSS.s0.esp = tasks[0].kstack_top;   // mis à jour à chaque changement de tâche
+   TSS.maps.addr = sizeof(TSS);
 
    my_gdt[5] = (seg_desc_t){
       .limit_1 = sizeof(TSS) - 1,
@@ -204,9 +210,16 @@ static void init_gdt_tss(void)
 }
 
 
-// Appel système int 0x80
-static task_t *current;      // tâche en cours d'exécution
+#define ASM_LOAD_SEGS(sel) \
+   "   mov $"#sel ", %ax \n" \
+   "   mov %ax, %ds      \n" \
+   "   mov %ax, %es      \n" \
+   "   mov %ax, %fs      \n" \
+   "   mov %ax, %gs      \n"
 
+// Appel système int 0x80
+
+// regparm = 1er argument dans eax, pas la pile
 void __regparm__(1) syscall_handler(int_ctx_t *ctx);
 void syscall_isr(void);
 
@@ -217,11 +230,13 @@ void syscall_isr(void);
 asm(".text\n"
     ".globl syscall_isr\n"
     "syscall_isr:\n"
-    "    pushl $-1        \n"   // faux code d'erreur
+    "    pushl $-1        \n"   // faux code d'erreur, pour avoir le meme post traitement add $8, %esp dans irq0_isr
     "    pushl $0x80      \n"   // numéro d'interruption
     "    pusha            \n"
-    "    mov %esp, %eax   \n"   // arg 1 (regparm) : (int_ctx_t*)
+    ASM_LOAD_SEGS(0x10)
+    "    mov %esp, %eax   \n"   // arg 1 (regparm donc dans eax) : (int_ctx_t*)
     "    call syscall_handler \n"
+    ASM_LOAD_SEGS(0x23)
     "    popa             \n"
     "    add $8, %esp     \n"
     "    iret             \n");
@@ -232,16 +247,16 @@ void __regparm__(1) syscall_handler(int_ctx_t *ctx)
    uint32_t lo = current->shared_virt;
    uint32_t hi = lo + PAGE_SIZE;
 
-   /* Le pointeur doit désigner un uint32_t entièrement dans la page
-      partagée de la tâche appelante (aligné sur 4o, sans débordement). */
+   // le pointeur référence un uint32_t sur la page partagée 
+   // (aligné sur 4 octets, sans débordement).
    if (p < lo || p > hi - sizeof(uint32_t) || (p & 3)) {
       debug("SYSCALL: pointeur refuse (0x%x)\n", p);
       return;
    }
 
-   /* On est encore sur le CR3 de la tâche appelante donc l'adresse virtuelle
-      user est donc directement déréférençable par le noyau. */
-   debug("compteur = %u\n", *(volatile uint32_t *)p);
+   /* on est encore sur le CR3 de la tâche appelante donc l'adresse virtuelle
+      user est directement déréférençable par le noyau. */
+   debug("compteur = %u (compteur irq0=%u)\n", *(volatile uint32_t *)p, irq0_count);
 }
 
 
@@ -250,18 +265,20 @@ uint32_t __regparm__(1) irq0_handler(int_ctx_t *ctx);
 void irq0_isr(void);
 
 /* 
-   Même disposition que syscall_isr, mais le handler renvoie dans EAX
+   Meme disposition que syscall_isr, mais le handler renvoie dans EAX
    l'ESP à restaurer : celui de la tâche suivante. 
-   */
+*/
 asm(".text\n"
     ".globl irq0_isr\n"
     "irq0_isr:\n"
-    "    pushl $-1        \n"
-    "    pushl $32        \n"
+    "    pushl $-1        \n"  // comme pour syscall, faux code d'erreur
+    "    pushl $32        \n"  // numero d'interruption, 32
     "    pusha            \n"
-    "    mov %esp, %eax   \n"
+    ASM_LOAD_SEGS(0x10)
+    "    mov %esp, %eax   \n"  // arg 1 (regparm donc dans eax) : (int_ctx_t*)
     "    call irq0_handler\n"
-    "    mov %eax, %esp   \n"   // bascule sur la pile noyau de la tâche suivante
+    "    mov %eax, %esp   \n"  // bascule sur la pile noyau de la tâche suivante
+    ASM_LOAD_SEGS(0x23)
     "    popa             \n"
     "    add $8, %esp     \n"
     "    iret             \n");
@@ -269,17 +286,17 @@ asm(".text\n"
 uint32_t __regparm__(1) irq0_handler(int_ctx_t *ctx)
 {
    task_t *next;
-
+   irq0_count++;
    pic_eoi(PIC1);  // acquitte IRQ0 pour débloquer les prochains ticks du timer
 
    if ((ctx->cs.raw & 3) == 0) { // (RPL de CS = 0)
-      // L'horloge a interrompu le noyau .
+      // on a interrompu le noyau
       if (current)
-         return (uint32_t)ctx;            // cas imprévu (une tâche est en cours pourtant le RPL = 0) -> on reprend le noyau
-      next = &tasks[0];                   // 1er tick : on démarre T1         
+         return (uint32_t)ctx;   // cas imprévu (une tâche est en cours pourtant le RPL = 0) -> on reprend le noyau
+      next = &tasks[0];          // 1er tick : on démarre T1         
    } else {
-      /* L'horloge a interrompu une tâche user : on retient où est son contexte
-         (au sommet de sa pile noyau), puis on prend l'autre tâche. */         
+      // on a interrompu une tâche user : on sauve l'adresse de son contexte
+      // (sommet de sa pile noyau), puis on prend l'autre tâche         
       current->kesp = (uint32_t)ctx;
       next = (current == &tasks[0]) ? &tasks[1] : &tasks[0];
    }
@@ -291,13 +308,13 @@ uint32_t __regparm__(1) irq0_handler(int_ctx_t *ctx)
 }
 
 /* 
-   Contexte initial de chaque tâche, au sommet de sa pile noyau : exactement
-   ce que irq0_isr dépile (popa, nr/err, puis iret) pour reprendre une
-   tâche qui n'a jamais tourné. 
+   Contexte initial de chaque tache, au sommet de sa pile noyau.
+   Attendu par irq0_isr (popa, nr/err, puis iret) pour lancer ces taches 
+   pour la premiere fois
    */
 static void init_task_contexts(void)
 {
-   for (int i = 0; i < 2; i++) {
+   for (int i = 0; i < NB_TASKS; i++) {
       int_ctx_t *c = (int_ctx_t *)(tasks[i].kstack_top - sizeof(int_ctx_t));
 
       memset(c, 0, sizeof(*c));
@@ -329,17 +346,21 @@ void tp()
    init_idt();
    init_task_contexts();
 
-   /* Sélecteurs data flat en ring 3 (base 0) : compatibles avec le retour iret
-   vers l'user et suffisants pour le noyau (la vraie isolation vient du paging).
-   SS reste sur la pile noyau. */
+   // Selecteurs data flat en ring 3 (base 0), l'isolation vient de la pagination
+   // SS reste sur la pile noyau.
    set_ds(SEL_UDATA);
    set_es(SEL_UDATA);
    set_fs(SEL_UDATA);
    set_gs(SEL_UDATA);
 
+   // masque PIC (transmission interruptions), seul le bit 0 (horloge) passe
+   out(0xFE, PIC_IMR(PIC1));
+   out(0xFF, PIC_IMR(PIC2));
    // le noyau est prêt, on peut activer les interruptions 
    asm volatile ("sti");
 
    while (1)
-      asm volatile ("hlt"); // veille en attendant irq0 ; on n'y revient plus après la 1re bascule
+      // instruction halt (veille jusqu'à la prochaine interruption donc irq0)
+      // on n'y revient donc plus après la premiere bascule
+      asm volatile ("hlt");
 }

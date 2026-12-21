@@ -24,18 +24,20 @@ SECTIONS
    __kernel_start__ = .;
 
    .idt_jmp  : { KEEP(*(.idt_jmp))               } : phsetup
-   .text     : { *(.text)                        } : phsetup
-   .rodata   : { *(.rodata)                      } : phsetup
-   .data     : { *(.data)                        } : phsetup
+   .text     : { *(.text .text.*)                } : phsetup
+   .rodata   : { *(.rodata .rodata.*)            } : phsetup
+   .data     : { *(.data .data.*)                } : phsetup
 
    /* Piles noyau des tâches (4 KB chacune, alignées page) */
    .kstacks ALIGN(4096) : {
+      . += 4096;
       __kstack1_bot__ = .;  . += 4096;  __kstack1_top__ = .;
+      . += 4096;
       __kstack2_bot__ = .;  . += 4096;  __kstack2_top__ = .;
    } : phsetup
 
    /* Tables de pages (PGD/PTB) */
-   .bss      : { *(.bss COMMON)                  } : phsetup
+   .bss      : { *(.bss .bss.* COMMON)           } : phsetup
    /DISCARD/ : { *(.note* .indent .comment)      } : phsetup
 
    __kernel_end__ = .;
