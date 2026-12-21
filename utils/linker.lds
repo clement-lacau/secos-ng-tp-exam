@@ -24,9 +24,9 @@ SECTIONS
    __kernel_start__ = .;
 
    .idt_jmp  : { KEEP(*(.idt_jmp))               } : phsetup
-   .text     : { *(.text .text.*)                } : phsetup
-   .rodata   : { *(.rodata .rodata.*)            } : phsetup
-   .data     : { *(.data .data.*)                } : phsetup
+   .text     : { *(.text)                        } : phsetup
+   .rodata   : { *(.rodata)                      } : phsetup
+   .data     : { *(.data)                        } : phsetup
 
    /* Piles noyau des tâches (4 KB chacune, alignées page) */
    .kstacks ALIGN(4096) : {
@@ -37,7 +37,7 @@ SECTIONS
    } : phsetup
 
    /* Tables de pages (PGD/PTB) */
-   .bss      : { *(.bss .bss.* COMMON)           } : phsetup
+   .bss      : { *(.bss COMMON)                  } : phsetup
    /DISCARD/ : { *(.note* .indent .comment)      } : phsetup
 
    __kernel_end__ = .;
