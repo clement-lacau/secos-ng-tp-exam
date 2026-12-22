@@ -3,6 +3,7 @@
 #include "paging.h"
 #include "segmentation.h"
 #include "tasks.h"
+#include <debug.h>
 #include <pic.h>
 
 void tp() {
@@ -20,6 +21,11 @@ void tp() {
   set_es(SEL_UDATA);
   set_fs(SEL_UDATA);
   set_gs(SEL_UDATA);
+
+  // Clarifier que le premier appel de user2() à sys_counter() est
+  // intentionnellement illégal pour tester l'appel système
+  debug("test : user2 va envoyer un pointeur noyau (0x300000), le syscall doit "
+        "le refuser\n");
 
   disable_all_ints_except_clock();
   // le noyau est prêt, on peut activer les interruptions
