@@ -356,6 +356,10 @@ void tp()
    // masque PIC (transmission interruptions), seul le bit 0 (horloge) passe
    out(0xFE, PIC_IMR(PIC1));
    out(0xFF, PIC_IMR(PIC2));
+      
+   // on affiche un petit message afin de clarifier que c'est bien un test
+   debug("test : user2 va envoyer un pointeur noyau (0x300000), le syscall doit le refuser\n");
+   
    // le noyau est prêt, on peut activer les interruptions 
    asm volatile ("sti");
 
