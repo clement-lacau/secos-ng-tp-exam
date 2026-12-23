@@ -7,6 +7,7 @@
 #include <string.h>
 #include <pic.h>
 #include "segmentation.h"
+#include "tasks.h"
 
 // ces symboles viennent de utils/linker.lds
 extern char __kstack1_top__[], __kstack1_bot__[], __kstack2_top__[], __kstack2_bot__[];
@@ -18,19 +19,6 @@ extern char __user2_start__[], __user2_stack_bot__[], __user2_stack_top__[];
 #define T1_SHARED_VIRT 0x1000000   // vue de T1 (PDE 4)
 #define T2_SHARED_VIRT 0x1400000   // vue de T2 (PDE 5)
 
-// les tâches
-typedef struct task {
-   pde32_t  *pgd;          // son répertoire de pages (-> CR3)
-   uint32_t  entry;        // user1 / user2
-   uint32_t  ustack_top;   // sommet pile user (ESP initial en ring 3)
-   uint32_t  kstack_top;   // sommet pile noyau (ESP0 de la TSS)
-   uint32_t  shared_virt;  // où la tâche voit la page partagée
-   uint32_t  kesp;         // ESP noyau sauvegardé pour le changement de contexte
-} task_t;
-
-#define NB_TASKS 2
-static task_t tasks[NB_TASKS];
-static task_t *current_task;      // tâche en cours d'exécution
 static volatile uint32_t irq0_count = 0;
 
 // Les deux tâches : code dans .user1 / .user2 (linker.lds)

@@ -3,5 +3,6 @@
 include ../utils/config.mk
 objects += tp.o
 objects += segmentation.o
+objects += tasks.o
 include ../utils/rules.mk
 #-include $(dependencies)
