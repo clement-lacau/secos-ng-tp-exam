@@ -6,6 +6,7 @@
 #include <segmem.h>
 #include <string.h>
 #include <pic.h>
+#include "segmentation.h"
 
 // ces symboles viennent de utils/linker.lds
 extern char __kstack1_top__[], __kstack1_bot__[], __kstack2_top__[], __kstack2_bot__[];
@@ -148,66 +149,6 @@ static void init_paging(void)
 }
 
 
-/* 
-	GDT & TSS :
-		0: null
-		1: code r0 (0x08) 
-		2: data r0 (0x10)
-		3: code r3 (0x1b) 
-		4: data r3 (0x23) 
-		5: TSS (0x28)
-*/
-#define SEL_KCODE gdt_krn_seg_sel(1)
-#define SEL_KDATA gdt_krn_seg_sel(2)
-#define SEL_UCODE gdt_usr_seg_sel(3)
-#define SEL_UDATA gdt_usr_seg_sel(4)
-#define SEL_TSS gdt_krn_seg_sel(5)
-
-static tss_t TSS;
-
-static seg_desc_t my_gdt[6] __attribute__((aligned(8))) = {
-   { .p = 0 },
-   { .limit_1 = 0xFFFF, .limit_2 = 0xF, .type = SEG_DESC_CODE_XR, 
-     .s = 1, .dpl = SEG_SEL_KRN, .p = 1, .d = 1, .g = 1 },           // code r0
-   { .limit_1 = 0xFFFF, .limit_2 = 0xF, .type = SEG_DESC_DATA_RW,
-     .s = 1, .dpl = SEG_SEL_KRN, .p = 1, .d = 1, .g = 1 },           // data r0
-   { .limit_1 = 0xFFFF, .limit_2 = 0xF, .type = SEG_DESC_CODE_XR,
-     .s = 1, .dpl = SEG_SEL_USR, .p = 1, .d = 1, .g = 1 },           // code r3
-   { .limit_1 = 0xFFFF, .limit_2 = 0xF, .type = SEG_DESC_DATA_RW,
-     .s = 1, .dpl = SEG_SEL_USR, .p = 1, .d = 1, .g = 1 },           // data r3
-   { .p = 0 }                                                        // TSS, remplie par init_gdt_tss()
-};
-
-static void init_gdt_tss(void)
-{
-   uint32_t base = (uint32_t)&TSS;
-
-   TSS.s0.ss  = SEL_KDATA;
-   TSS.s0.esp = tasks[0].kstack_top;   // mis à jour à chaque changement de tâche
-   TSS.maps.addr = sizeof(TSS);
-
-   my_gdt[5] = (seg_desc_t){
-      .limit_1 = sizeof(TSS) - 1,
-      .base_1  = base & 0xffff,
-      .base_2  = (base >> 16) & 0xff,
-      .base_3  = base >> 24,
-      .type    = SEG_DESC_SYS_TSS_AVL_32,
-      .s = 0, .dpl = 0, .p = 1, .g = 0
-   };
-
-   gdt_reg_t gdtr;
-   gdtr.limit = sizeof(my_gdt) - 1;
-   gdtr.desc  = my_gdt;
-   set_gdtr(gdtr);
-
-   set_cs(SEL_KCODE);
-   set_ss(SEL_KDATA);
-   set_ds(SEL_KDATA);
-   set_es(SEL_KDATA);
-   set_fs(SEL_KDATA);
-   set_gs(SEL_KDATA);
-   set_tr(SEL_TSS);
-}
 
 
 #define ASM_LOAD_SEGS(sel) \
@@ -302,7 +243,7 @@ uint32_t __regparm__(1) irq0_handler(int_ctx_t *ctx)
    }
 
    current = next;
-   TSS.s0.esp = next->kstack_top;         // pile noyau de la prochaine interruption
+   set_tss_task_esp(next->kstack_top);    // pile noyau de la prochaine interruption
    set_cr3((uint32_t)next->pgd);          // son espace d'adressage                 
    return next->kesp;
 }
@@ -342,7 +283,9 @@ void tp()
 {
    init_tasks();
    init_paging();
-   init_gdt_tss();
+   init_tss();
+   init_segmentation();
+   set_tss_task_esp(tasks[0].kstack_top);
    init_idt();
    init_task_contexts();
 
