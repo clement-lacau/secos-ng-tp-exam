@@ -174,10 +174,10 @@ asm(".text\n"
     "    pushl $-1        \n"   // faux code d'erreur, pour avoir le meme post traitement add $8, %esp dans irq0_isr
     "    pushl $0x80      \n"   // numéro d'interruption
     "    pusha            \n"
-    ASM_LOAD_SEGS(0x10)
+    ASM_LOAD_SEGS(0x10) // SEL_KDATA
     "    mov %esp, %eax   \n"   // arg 1 (regparm donc dans eax) : (int_ctx_t*)
     "    call syscall_handler \n"
-    ASM_LOAD_SEGS(0x23)
+    ASM_LOAD_SEGS(0x23) // SEL_UDATA
     "    popa             \n"
     "    add $8, %esp     \n"
     "    iret             \n");
@@ -215,11 +215,11 @@ asm(".text\n"
     "    pushl $-1        \n"  // comme pour syscall, faux code d'erreur
     "    pushl $32        \n"  // numero d'interruption, 32
     "    pusha            \n"
-    ASM_LOAD_SEGS(0x10)
+    ASM_LOAD_SEGS(0x10) // SEL_KDATA
     "    mov %esp, %eax   \n"  // arg 1 (regparm donc dans eax) : (int_ctx_t*)
     "    call irq0_handler\n"
     "    mov %eax, %esp   \n"  // bascule sur la pile noyau de la tâche suivante
-    ASM_LOAD_SEGS(0x23)
+    ASM_LOAD_SEGS(0x23) // SEL_UDATA
     "    popa             \n"
     "    add $8, %esp     \n"
     "    iret             \n");
