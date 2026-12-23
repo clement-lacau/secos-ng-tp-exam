@@ -8,6 +8,7 @@
 #include <pic.h>
 #include "segmentation.h"
 #include "tasks.h"
+#include "interrupts.h"
 
 // ces symboles viennent de utils/linker.lds
 extern char __kstack1_top__[], __kstack1_bot__[], __kstack2_top__[], __kstack2_bot__[];
@@ -18,8 +19,6 @@ extern char __user2_start__[], __user2_stack_bot__[], __user2_stack_top__[];
 #define SHARED_PHYS    0xC00000    // page partagée (physique)
 #define T1_SHARED_VIRT 0x1000000   // vue de T1 (PDE 4)
 #define T2_SHARED_VIRT 0x1400000   // vue de T2 (PDE 5)
-
-static volatile uint32_t irq0_count = 0;
 
 // Les deux tâches : code dans .user1 / .user2 (linker.lds)
 __attribute__((section(".user1"))) void user1(void)
@@ -138,104 +137,6 @@ static void init_paging(void)
 
 
 
-
-#define ASM_LOAD_SEGS(sel) \
-   "   mov $"#sel ", %ax \n" \
-   "   mov %ax, %ds      \n" \
-   "   mov %ax, %es      \n" \
-   "   mov %ax, %fs      \n" \
-   "   mov %ax, %gs      \n"
-
-// Appel système int 0x80
-
-// regparm = 1er argument dans eax, pas la pile
-void __regparm__(1) syscall_handler(int_ctx_t *ctx);
-void syscall_isr(void);
-
-/* 
-   On reproduit la disposition de int_ctx_t (err, nr, puis pusha),
-   comme le fait idt_common dans kernel/core/idt.s 
-*/
-asm(".text\n"
-    ".globl syscall_isr\n"
-    "syscall_isr:\n"
-    "    pushl $-1        \n"   // faux code d'erreur, pour avoir le meme post traitement add $8, %esp dans irq0_isr
-    "    pushl $0x80      \n"   // numéro d'interruption
-    "    pusha            \n"
-    ASM_LOAD_SEGS(0x10) // SEL_KDATA
-    "    mov %esp, %eax   \n"   // arg 1 (regparm donc dans eax) : (int_ctx_t*)
-    "    call syscall_handler \n"
-    ASM_LOAD_SEGS(0x23) // SEL_UDATA
-    "    popa             \n"
-    "    add $8, %esp     \n"
-    "    iret             \n");
-
-void __regparm__(1) syscall_handler(int_ctx_t *ctx)
-{
-   uint32_t p  = ctx->gpr.eax.raw;            /* adresse virtuelle ring 3 */
-   uint32_t lo = current_task->shared_virt;
-   uint32_t hi = lo + PAGE_SIZE;
-
-   // le pointeur référence un uint32_t sur la page partagée 
-   // (aligné sur 4 octets, sans débordement).
-   if (p < lo || p > hi - sizeof(uint32_t) || (p & 3)) {
-      debug("SYSCALL: pointeur refuse (0x%x)\n", p);
-      return;
-   }
-
-   /* on est encore sur le CR3 de la tâche appelante donc l'adresse virtuelle
-      user est directement déréférençable par le noyau. */
-   debug("compteur = %u (compteur irq0=%u)\n", *(volatile uint32_t *)p, irq0_count);
-}
-
-
-// Ordonnancement préemptif : irq0 (int 32)
-uint32_t __regparm__(1) irq0_handler(int_ctx_t *ctx);
-void irq0_isr(void);
-
-/* 
-   Meme disposition que syscall_isr, mais le handler renvoie dans EAX
-   l'ESP à restaurer : celui de la tâche suivante. 
-*/
-asm(".text\n"
-    ".globl irq0_isr\n"
-    "irq0_isr:\n"
-    "    pushl $-1        \n"  // comme pour syscall, faux code d'erreur
-    "    pushl $32        \n"  // numero d'interruption, 32
-    "    pusha            \n"
-    ASM_LOAD_SEGS(0x10) // SEL_KDATA
-    "    mov %esp, %eax   \n"  // arg 1 (regparm donc dans eax) : (int_ctx_t*)
-    "    call irq0_handler\n"
-    "    mov %eax, %esp   \n"  // bascule sur la pile noyau de la tâche suivante
-    ASM_LOAD_SEGS(0x23) // SEL_UDATA
-    "    popa             \n"
-    "    add $8, %esp     \n"
-    "    iret             \n");
-
-uint32_t __regparm__(1) irq0_handler(int_ctx_t *ctx)
-{
-   task_t *next;
-   irq0_count++;
-   pic_eoi(PIC1);  // acquitte IRQ0 pour débloquer les prochains ticks du timer
-
-   if ((ctx->cs.raw & 3) == 0) { // (RPL de CS = 0)
-      // on a interrompu le noyau
-      if (current_task)
-         return (uint32_t)ctx;   // cas imprévu (une tâche est en cours pourtant le RPL = 0) -> on reprend le noyau
-      next = &tasks[0];          // 1er tick : on démarre T1         
-   } else {
-      // on a interrompu une tâche user : on sauve l'adresse de son contexte
-      // (sommet de sa pile noyau), puis on prend l'autre tâche         
-      current_task->kesp = (uint32_t)ctx;
-      next = (current_task == &tasks[0]) ? &tasks[1] : &tasks[0];
-   }
-
-   current_task = next;
-   set_tss_task_esp(next->kstack_top);    // pile noyau de la prochaine interruption
-   set_cr3((uint32_t)next->pgd);          // son espace d'adressage                 
-   return next->kesp;
-}
-
 /* 
    Contexte initial de chaque tache, au sommet de sa pile noyau.
    Attendu par irq0_isr (popa, nr/err, puis iret) pour lancer ces taches 
@@ -254,16 +155,6 @@ static void init_task_contexts(void)
       c->ss.raw     = SEL_UDATA;
       tasks[i].kesp = (uint32_t)c;
    }
-}
-
-static void init_idt(void)
-{
-   idt_reg_t idtr;
-   get_idtr(idtr);
-   build_int_desc(&idtr.desc[0x80], SEL_KCODE, (uint32_t)syscall_isr);
-   idtr.desc[0x80].dpl = SEG_SEL_USR;   // franchissable depuis le ring 3 (DPL = 3)
-
-   build_int_desc(&idtr.desc[32], SEL_KCODE, (uint32_t)irq0_isr);  // horloge
 }
 
 
