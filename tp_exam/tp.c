@@ -30,7 +30,7 @@ typedef struct task {
 
 #define NB_TASKS 2
 static task_t tasks[NB_TASKS];
-static task_t *current;      // tâche en cours d'exécution
+static task_t *current_task;      // tâche en cours d'exécution
 static volatile uint32_t irq0_count = 0;
 
 // Les deux tâches : code dans .user1 / .user2 (linker.lds)
@@ -185,7 +185,7 @@ asm(".text\n"
 void __regparm__(1) syscall_handler(int_ctx_t *ctx)
 {
    uint32_t p  = ctx->gpr.eax.raw;            /* adresse virtuelle ring 3 */
-   uint32_t lo = current->shared_virt;
+   uint32_t lo = current_task->shared_virt;
    uint32_t hi = lo + PAGE_SIZE;
 
    // le pointeur référence un uint32_t sur la page partagée 
@@ -232,17 +232,17 @@ uint32_t __regparm__(1) irq0_handler(int_ctx_t *ctx)
 
    if ((ctx->cs.raw & 3) == 0) { // (RPL de CS = 0)
       // on a interrompu le noyau
-      if (current)
+      if (current_task)
          return (uint32_t)ctx;   // cas imprévu (une tâche est en cours pourtant le RPL = 0) -> on reprend le noyau
       next = &tasks[0];          // 1er tick : on démarre T1         
    } else {
       // on a interrompu une tâche user : on sauve l'adresse de son contexte
       // (sommet de sa pile noyau), puis on prend l'autre tâche         
-      current->kesp = (uint32_t)ctx;
-      next = (current == &tasks[0]) ? &tasks[1] : &tasks[0];
+      current_task->kesp = (uint32_t)ctx;
+      next = (current_task == &tasks[0]) ? &tasks[1] : &tasks[0];
    }
 
-   current = next;
+   current_task = next;
    set_tss_task_esp(next->kstack_top);    // pile noyau de la prochaine interruption
    set_cr3((uint32_t)next->pgd);          // son espace d'adressage                 
    return next->kesp;
