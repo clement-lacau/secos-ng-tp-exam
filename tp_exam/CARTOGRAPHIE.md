@@ -99,3 +99,19 @@ asm volative (
   - vérifie l'absence de débordement (`addr + sizeof(uint32_t) <= page_end`)
   - affiche l'adresse avec `debug()`. 
 Toute autre adresse est refusée.
+
+## 6. Limites et protections additionnelles
+
+Nous avons identifié les limites suivantes, avec leurs conséquences et des pistes de solution. Ensuite, nous avons noté certaines protections additionnelles que nous avons mis en place.
+
+| Limite | Conséquence | Piste |
+|---|---|---|
+| Page partagée `PG_RW` pour T1 (tâche 1) **et** T2 (tâche 2) | Isolation limitée, T2 ne fait que lire le compteur (via le syscall) mais a les droits pour l'écrire ce qui divergerait du comportement attendu | Nous avons fait de cette manière pour réutiliser facilement la fonction `build_task_pgd` (concision du code). Solution : page vue de T2 en PG_RO |
+| Pas de bit NX | Pile user (RW) exécutable | Activer PAE (et NXE) pour pouvoir utiliser le bit NX |
+| `ptb_krn` unique, partagée par les 3 PGD | Chaque tâche a ses PTB pour sa zone user mais un mapping noyau commun (pareil, meilleure concision/simplicité du code), donc une erreur sur `ptb_krn` toucherait tout le monde | Une PTB noyau par PGD |
+| Noyau identity mappé en `PG_RW` | Pas de séparation code / données / tables de pages, etc, tout est inscriptible en ring 0 et le noyau ne voit pas la page partagée (0xC00000) sans passer par le CR3 d'une tache | Meilleur mapping noyau (.text en RO, rajouter la page partagée, etc)
+| Pas de setup des exceptions CPU courantes (#PF, #GP, etc) | Erreur en boucle si erreur dans le code | Handlers dédiés |
+| Ecriture du compteur sans synchronisation | Si nous avions plusieurs écrivains, cela causerait des problèmes (comme des incrémentations sans effet) | Instructions atomiques |
+| Segmentation flat | L'isolation repose entièrement sur la pagination (cas courant comme on l'a vu en cours, bits U/S, RW et PGD par tâche) | Aucune, choix courant et standardisé |
+
+Protections additionnelles en place : `PG_KRN` pour les pages noyau non accessibles aux users, code user en RO, `CR0.WP`, EFLAGS à `0x202` , TSS sans bitmap d'E/S, validation du pointeur en argument du syscall (alignement, bornes, page de la tâche appelante), TSS.s0.esp0 mis à jour à chaque changement de tâche `set_tss_task_esp` donc les tâches ne partagent jamais la pile noyau, seul le syscall est appelable depuis le ring 3 (DPL=3)
