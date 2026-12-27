@@ -17,4 +17,14 @@ typedef struct task {
 extern task_t tasks[NB_TASKS];
 extern task_t *current_task; // tâche en cours d'exécution
 
+/* Initialise la liste des tâches */
+void init_tasks(void);
+
+/*
+   Contexte initial de chaque tache, au sommet de sa pile noyau.
+   Attendu par irq0_isr (popa, nr/err, puis iret) pour lancer ces taches
+   pour la premiere fois
+   */
+void init_task_contexts(void);
+
 #endif
