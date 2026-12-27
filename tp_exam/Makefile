@@ -6,5 +6,6 @@ objects += segmentation.o
 objects += interrupts.o
 objects += tasks.o
 objects += userspace.o
+objects += paging.o
 include ../utils/rules.mk
 #-include $(dependencies)
