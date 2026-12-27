@@ -5,5 +5,6 @@ objects += tp.o
 objects += segmentation.o
 objects += interrupts.o
 objects += tasks.o
+objects += userspace.o
 include ../utils/rules.mk
 #-include $(dependencies)
