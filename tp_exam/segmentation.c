@@ -41,7 +41,6 @@ void init_segmentation(void) {
    set_tr(SEL_TSS);
 }
 
-// TODO why TSS loaded dynamically?
 void init_tss(void) {
    uint32_t base = (uint32_t)&TSS;
 
