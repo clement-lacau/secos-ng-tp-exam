@@ -117,7 +117,7 @@ void init_idt(void) {
    build_int_desc(&idtr.desc[32], SEL_KCODE, (uint32_t)irq0_isr);  // horloge
 }
 
-void mask_all_ints_except_clock(void) {
+void disable_all_ints_except_clock(void) {
   // masque PIC (transmission interruptions), seul le bit 0 (horloge) passe
   out(0xFE, PIC_IMR(PIC1));
   out(0xFF, PIC_IMR(PIC2));

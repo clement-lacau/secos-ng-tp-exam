@@ -21,7 +21,7 @@ void tp() {
   set_fs(SEL_UDATA);
   set_gs(SEL_UDATA);
 
-  mask_all_ints_except_clock();
+  disable_all_ints_except_clock();
   // le noyau est prêt, on peut activer les interruptions
   enable_interrupts();
 
