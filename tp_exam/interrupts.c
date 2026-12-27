@@ -99,7 +99,7 @@ void __regparm__(1) syscall_handler(int_ctx_t *ctx) {
    // le pointeur référence un uint32_t sur la page partagée
    // (aligné sur 4 octets, sans débordement).
    if (p < lo || p > hi - sizeof(uint32_t) || (p & 3)) {
-      debug("[TEST] - SUCESS, syscall: pointeur refuse (0x%x)\n", p);
+      debug("[TEST] - SUCCESS, syscall: pointeur refuse (0x%x)\n", p);
       return;
    }
 
