@@ -8,4 +8,8 @@
  */
 void init_idt(void);
 
+void mask_all_ints_except_clock(void);
+
+#define enable_interrupts() asm volatile("sti")
+
 #endif

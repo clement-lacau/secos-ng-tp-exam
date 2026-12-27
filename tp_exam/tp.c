@@ -21,11 +21,9 @@ void tp() {
   set_fs(SEL_UDATA);
   set_gs(SEL_UDATA);
 
-  // masque PIC (transmission interruptions), seul le bit 0 (horloge) passe
-  out(0xFE, PIC_IMR(PIC1));
-  out(0xFF, PIC_IMR(PIC2));
+  mask_all_ints_except_clock();
   // le noyau est prêt, on peut activer les interruptions
-  asm volatile("sti");
+  enable_interrupts();
 
   while (1)
     // instruction halt (veille jusqu'à la prochaine interruption donc irq0)
