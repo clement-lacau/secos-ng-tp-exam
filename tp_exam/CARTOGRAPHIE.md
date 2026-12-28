@@ -77,7 +77,7 @@ et jamais pour la PTB noyau.
 
 ## 5. Interruptions
 
-- **irq0 (int 32)** : acquittement `pic_eoi(PIC1)` ; `irq0_isr` empile le contexte (`int_ctx_t`), `irq0_handler` choisit la tâche suivante et renvoie son ESP noyau ; 
+- **irq0 (int 32)** : acquittement `pic_eoi(PIC1)` ; `irq0_isr` empile le contexte (`int_ctx_t`), `irq0_handler` choisit la tâche suivante et renvoie son ESP noyau ;
 ```x86asm
 asm volative (
   [...]
@@ -87,7 +87,7 @@ asm volative (
   iret
   [...]
 );
-  ``` 
+  ```
   reprend cette tâche.
   Si le CS sauvegardé a un RPL 0, le noyau a été interrompu (premier tick : démarrage de T1) ; sinon on sauvegarde le contexte
   de la tâche courante et on bascule sur l'autre (nouvel `esp0` dans la TSS, nouveau CR3).
@@ -97,7 +97,7 @@ asm volative (
   - vérifie l'alignement (`addr % 4 == 0`)
   - vérifie l'appartenance à la page partagée de la tâche appelante (adresse virtuelle ring 3),
   - vérifie l'absence de débordement (`addr + sizeof(uint32_t) <= page_end`)
-  - affiche l'adresse avec `debug()`. 
+  - affiche l'adresse avec `debug()`.
 Toute autre adresse est refusée.
 
 ## 6. Limites et protections additionnelles
