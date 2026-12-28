@@ -3,7 +3,7 @@
 OS multi-tâches préemptif, 2 tâches en ring 3 (`user1`, `user2`), pagination 32 bits (pages de 4 Ko).
 Les adresses sont définies dans `utils/linker.lds` et dans `tp_exam/tp.c` (constantes).
 
-![Schema_carto](./schema_carto.png)
+![Schema illustrant la cartographie choisie](./schema_carto.png)
 
 ## 1. Segmentation : modèle plat (flat)
 
@@ -115,3 +115,27 @@ Nous avons identifié les limites suivantes, avec leurs conséquences et des pis
 | Segmentation flat | L'isolation repose entièrement sur la pagination (cas courant comme on l'a vu en cours, bits U/S, RW et PGD par tâche) | Aucune, choix courant et standardisé |
 
 Protections additionnelles en place : `PG_KRN` pour les pages noyau non accessibles aux users, code user en RO, `CR0.WP`, EFLAGS à `0x202` , TSS sans bitmap d'E/S, validation du pointeur en argument du syscall (alignement, bornes, page de la tâche appelante), TSS.s0.esp0 mis à jour à chaque changement de tâche `set_tss_task_esp` donc les tâches ne partagent jamais la pile noyau, seul le syscall est appelable depuis le ring 3 (DPL=3)
+
+## 7. Organisation des fichiers
+
+Afin d'améliorer la lisibilité et l'auditabilité du code, nous avons séparé les
+différents sujets en plusieurs fichiers. Les headers `.h` mettent en évidence
+les interfaces entre les différents composants.
+
+```bash
+├── CARTOGRAPHIE.md   # Cette documentation
+├── interrupts.c      # Gestion des interruptions et changement de tâche
+├── interrupts.h
+├── Makefile
+├── paging.c          # Pagination et organisation de la mémoire
+├── paging.h
+├── README.md
+├── schema_carto.png  # Schema synthétisant l'organisation de la mémoire, segmentation et IDT
+├── segmentation.c    # Segmentation
+├── segmentation.h
+├── tasks.c           # Contextes et métadonnées liées aux tâches
+├── tasks.h
+├── tp.c              # Point d'entrée du noyau
+├── userland.c        # Code des tâches user en elles-mêmes
+├── userland.h
+```
